@@ -5,10 +5,17 @@ their own websites, and drafts outreach that a human approves before anything is
 sent. It runs entirely on your laptop: FastAPI + SQLite + a dependency-free web
 dashboard + a local Ollama model (`llama3:latest`).
 
-## What counts as a verified lead
+## Lead tiers
 
-A company is **verified** only when every check below passes. Each lead in the
-dashboard shows these checks with the detail behind them.
+Each lead gets one tier. The dashboard shows every check behind it.
+
+- **VERIFIED:** the name was confirmed, and the company passed every check below.
+- **LIKELY:** the same checks pass, except the name could not be confirmed
+  automatically. Real small firms often fail the name check, so these leads are
+  shown separately. They are never auto-sent.
+- **UNVERIFIED:** anything else. A company whose identity was REJECTED is never promoted.
+
+Checks:
 
 | Check | Passes when |
 |---|---|
@@ -17,8 +24,40 @@ dashboard shows these checks with the detail behind them.
 | Qualified by AI scoring | The qualifier classed it `HIGH PRIORITY` or `POTENTIAL` at or above the campaign's minimum score. |
 | Evidence from own website | At least one stored page is served from the company's own domain (subdomains included). |
 
-A verified lead is **contact-ready** when it also has a publicly listed email whose
-source page is on the company's domain. Emails are never guessed.
+A VERIFIED or LIKELY lead is **contact-ready** when it also has a publicly listed
+email whose source page is on the company's domain. Emails are never guessed.
+
+## Pipeline funnel
+
+The Overview page shows counts at each stage (discovered, homepage reached, identity
+checked, own-site evidence, qualified, sourced email, drafted) and the biggest loss.
+Use it to find where companies drop out on your machine. Common causes: the search
+returns few results, sites block the crawler, or the identity name check fails.
+Tune the query list and the campaign's minimum score against those numbers.
+
+## Automatic outreach (opt-in)
+
+Auto-send is **off** by default. Turn it on in `.env`:
+
+```
+AUTO_SEND_ENABLED=true
+SENDER_POSTAL_ADDRESS=12 MG Road, Bengaluru 560001, India   # required
+AUTO_SEND_INTERVAL_MINUTES=60
+GMAIL_DAILY_SEND_LIMIT=50
+```
+
+Each cycle approves and sends only drafts that meet all of these rules:
+- the company is VERIFIED (not LIKELY);
+- the recipient is a publicly listed email on the company's own domain;
+- the draft contains an opt-out line;
+- the postal address is appended to the footer.
+
+Sends go through the same path as manual sends, so the daily limit, suppression list
+and duplicate-send checks still apply. You can also trigger a cycle from the
+Outreach page or with `POST /api/outreach/auto-run`.
+
+Before you turn this on, read the compliance notes below. Automatic sending to
+people who have not agreed to hear from you can break the law where you live.
 
 Verification is evidence-based, not a guarantee. Always open a lead and read its
 sources before you contact anyone.
@@ -61,6 +100,8 @@ Copy `.env.example` to `.env` to change limits, Ollama settings or Gmail setting
 | `GET /api/leads` | Leads with filters (`verified_only`, `contact_ready`, `min_score`, `country`, `q`, `limit`, `offset`). |
 | `GET /api/leads/{id}` | Full lead: checks, contacts, evidence pages, AI assessment. |
 | `GET /api/leads/summary` | Lead counts, failure reasons, pipeline and Gmail status. |
+| `GET /api/leads/funnel` | Stage-by-stage counts and the biggest drop-off. |
+| `GET /api/outreach/auto-status`, `POST /api/outreach/auto-run` | Auto-send state and a manual cycle. |
 | `GET /api/drafts?status=` | Drafts by status, e.g. `PENDING_APPROVAL`. |
 | `POST /api/campaigns`, `…/run`, `…/pause`, `…/resume`, `…/cancel` | Campaign control. |
 | `POST /api/campaigns/{id}/generate-emails` | Create drafts for qualified companies. |

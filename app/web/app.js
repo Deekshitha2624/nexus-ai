@@ -6,7 +6,7 @@
   const view = $("#view");
   const TITLES = { overview: "Overview", leads: "Verified leads", campaigns: "Campaigns", outreach: "Outreach" };
   const state = {
-    leads: { q: "", country: "", minScore: 60, verifiedOnly: true, contactReady: false },
+    leads: { q: "", country: "", minScore: 60, verifiedOnly: true, includeLikely: true, contactReady: false },
     timer: null,
     route: null,
   };
@@ -112,7 +112,7 @@
 
   // ---------- overview ----------
   async function renderOverview() {
-    const s = await api("/api/leads/summary");
+    const [s, funnel] = await Promise.all([api("/api/leads/summary"), api("/api/leads/funnel?min_score=60")]);
     const L = s.leads;
     const verifiedPct = L.companies_total ? Math.round((L.verified / L.companies_total) * 100) : 0;
     const reasons = L.failure_reasons.length
@@ -127,7 +127,7 @@
     setView(`
       <div class="grid kpis">
         <div class="card kpi"><div class="label">Companies found</div><div class="value">${num(L.companies_total)}</div><div class="hint">All discovered, any status</div></div>
-        <div class="card kpi good"><div class="label">Verified leads</div><div class="value">${num(L.verified)}</div><div class="hint">Backed by evidence from their own site</div></div>
+        <div class="card kpi good"><div class="label">Verified leads</div><div class="value">${num(L.verified)}</div><div class="hint">${num(L.likely)} more likely (name unconfirmed)</div></div>
         <div class="card kpi good"><div class="label">Contact-ready</div><div class="value">${num(L.contact_ready)}</div><div class="hint">Verified + publicly listed email</div></div>
         <div class="card kpi"><div class="label">Emails sent</div><div class="value">${num(s.pipeline.emails_sent)}</div><div class="hint">${num(s.pipeline.replies)} replies</div></div>
         <div class="card kpi warn"><div class="label">Awaiting approval</div><div class="value">${num(s.pipeline.drafts_pending_approval)}</div><div class="hint">Nothing sends without your OK</div></div>
@@ -145,6 +145,10 @@
         </div>
       </div>
       <div class="card" style="margin-top:16px">
+        <h2>Pipeline funnel</h2>
+        ${renderFunnel(funnel)}
+      </div>
+      <div class="card" style="margin-top:16px">
         <h2>Pipeline</h2>
         <div class="grid kpis" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
           ${Object.entries(s.campaigns_by_status).map(([k, v]) => `<div><div class="muted small">Campaigns · ${esc(k)}</div><div style="font-size:20px;font-weight:800">${num(v)}</div></div>`).join("") || '<div class="muted">No campaigns yet. Create one under Campaigns.</div>'}
@@ -153,12 +157,27 @@
       </div>`);
   }
 
+  function renderFunnel(f) {
+    const top = Math.max(1, ...f.stages.map((st) => st.count));
+    const rows = f.stages.map((st) => `
+      <div class="progress-row" style="margin-bottom:10px">
+        <div><div style="font-weight:600">${esc(st.key.replace(/_/g, " "))}</div>
+          <div class="bar" style="margin-top:6px"><span style="width:${Math.round((st.count / top) * 100)}%"></span></div></div>
+        <div class="pill">${num(st.count)}</div>
+      </div>`).join("");
+    const drop = f.biggest_drop
+      ? `<div class="notice">Biggest loss: <b>${esc(f.biggest_drop.between.replace(/_/g, " "))}</b> (${num(f.biggest_drop.lost)} companies). Start tuning there.</div>`
+      : '<div class="muted small">Run a campaign to see where companies drop out.</div>';
+    return `${rows}${drop}`;
+  }
+
   // ---------- leads ----------
   async function renderLeads() {
     const f = state.leads;
     const qs = new URLSearchParams({
       min_score: String(f.minScore),
       verified_only: String(f.verifiedOnly),
+      include_likely: String(f.includeLikely),
       contact_ready: String(f.contactReady),
       limit: "200",
     });
@@ -174,6 +193,7 @@
         <label class="field" style="min-width:170px">Min score: <span id="f-score-label">${f.minScore}</span>
           <input type="range" id="f-score" min="0" max="100" step="5" value="${f.minScore}"></label>
         <label class="check-toggle"><input type="checkbox" id="f-verified" ${f.verifiedOnly ? "checked" : ""}> Verified only</label>
+        <label class="check-toggle"><input type="checkbox" id="f-likely" ${f.includeLikely ? "checked" : ""}> Include likely</label>
         <label class="check-toggle"><input type="checkbox" id="f-contact" ${f.contactReady ? "checked" : ""}> Contact-ready</label>
       </div>
       <div class="notice" style="margin-bottom:16px">
@@ -191,13 +211,15 @@
     $("#f-score").addEventListener("input", (e) => { $("#f-score-label").textContent = e.target.value; });
     $("#f-score").addEventListener("change", (e) => { state.leads.minScore = Number(e.target.value); renderLeads().catch((er) => toast(er.message, "err")); });
     $("#f-verified").addEventListener("change", (e) => { state.leads.verifiedOnly = e.target.checked; renderLeads().catch((er) => toast(er.message, "err")); });
+    $("#f-likely").addEventListener("change", (e) => { state.leads.includeLikely = e.target.checked; renderLeads().catch((er) => toast(er.message, "err")); });
     $("#f-contact").addEventListener("change", (e) => { state.leads.contactReady = e.target.checked; renderLeads().catch((er) => toast(er.message, "err")); });
   }
 
   function leadCard(l) {
     const status = l.contact_ready ? '<span class="pill ok">Contact-ready</span>'
-      : l.verified ? '<span class="pill accent">Verified</span>'
-      : '<span class="pill warn">Needs review</span>';
+      : l.tier === "VERIFIED" ? '<span class="pill accent">Verified</span>'
+      : l.tier === "LIKELY" ? '<span class="pill warn">Likely · name unconfirmed</span>'
+      : '<span class="pill">Unverified</span>';
     return `
       <article class="card lead" data-lead="${l.id}" tabindex="0" role="button" aria-label="Open ${esc(l.company_name)}">
         <div class="lead-head">
@@ -229,7 +251,7 @@
       $("#drawer-title").textContent = l.company_name;
       body.innerHTML = `
         <div class="chips">${classPill(l.classification)}
-          <span class="pill ${l.verified ? "ok" : "warn"}">${l.verified ? "Verified" : "Not verified"}</span>
+          <span class="pill ${l.tier === "VERIFIED" ? "ok" : l.tier === "LIKELY" ? "warn" : ""}">${esc(l.tier === "VERIFIED" ? "Verified" : l.tier === "LIKELY" ? "Likely (name not confirmed)" : "Unverified")}</span>
           ${l.contact_ready ? '<span class="pill ok">Contact-ready</span>' : ""}</div>
         <div class="muted small">${esc(l.description || "No description extracted.")}</div>
         <div><div class="muted small">Website</div>${link(l.website, l.website || "—")}</div>
@@ -363,6 +385,7 @@
       api("/api/campaigns"),
     ]);
     const approved = await api("/api/drafts?status=APPROVED&limit=200");
+    const auto = await api("/api/outreach/auto-status");
     const connected = gmail && gmail.status === "CONNECTED";
     const sendTarget = campaigns.find((c) => approved.some((d) => d.campaign_id === c.id));
     $("#top-actions").innerHTML = `
@@ -390,6 +413,15 @@
         <div class="card kpi good"><div class="label">Approved, not sent</div><div class="value">${approved.length}</div><div class="hint">Ready for the next send</div></div>
         <div class="card kpi"><div class="label">Sent total</div><div class="value">${num(summary.pipeline.emails_sent)}</div><div class="hint">${num(summary.pipeline.replies)} replies</div></div>
       </div>
+      <div class="card" style="margin-bottom:16px;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
+        <div>
+          <div style="font-weight:700">Auto-send ${auto.enabled ? '<span class="pill ok">on</span>' : '<span class="pill">off</span>'}</div>
+          <div class="muted small">${auto.enabled
+            ? (auto.postal_address_set ? "Approves only strictly VERIFIED drafts that have an opt-out line, then sends within your daily limit (" + num(auto.daily_send_limit) + ")." : "Blocked: set SENDER_POSTAL_ADDRESS in .env.")
+            : "Off by default. Set AUTO_SEND_ENABLED=true in .env to enable. Until then, every email needs your approval."}</div>
+        </div>
+        <button class="btn" id="auto-run" ${auto.enabled ? "" : "disabled"}>Run auto cycle now</button>
+      </div>
       <div class="notice" style="margin-bottom:16px">Every email is drafted for a human to approve. Sending uses your Gmail account and respects the suppression list and daily limit.</div>
       ${cards ? `<div class="grid" style="gap:14px">${cards}</div>`
         : '<div class="empty"><div class="big">✉</div><div style="font-weight:700;color:var(--text)">No drafts waiting for approval</div><div>Generate drafts from a campaign on the Campaigns page.</div></div>'}`);
@@ -409,6 +441,16 @@
         toast(connected ? "Gmail disconnected" : "Gmail connected");
         renderOutreach();
       } catch (err) { toast(err.message, "err"); }
+    });
+
+    const autoBtn = $("#auto-run");
+    if (autoBtn) autoBtn.addEventListener("click", async () => {
+      autoBtn.disabled = true;
+      try {
+        const r = await api("/api/outreach/auto-run", { method: "POST" });
+        toast(`Auto cycle: approved ${r.approved ?? 0}, sent ${r.sent ?? 0}${r.reason ? " · " + r.reason : ""}`, r.failed ? "err" : "ok");
+        renderOutreach();
+      } catch (err) { toast(err.message, "err"); autoBtn.disabled = false; }
     });
 
     const sendBtn = $("#send-btn");

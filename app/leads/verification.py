@@ -4,14 +4,16 @@ A company is *verified* only when stored evidence supports it. Every decision is
 returned as an explicit check with a human-readable detail, so the dashboard
 never shows a lead whose status it cannot explain.
 
-Verified (all required):
-  identity   - identity validator passed (identity_status == VERIFIED)
-  domain     - an official domain is known
-  qualified  - AI qualifier scored it HIGH PRIORITY or POTENTIAL at/above min_score
-  own_site   - at least one stored evidence page is served from that domain
+Tiers:
+  VERIFIED   - all of: identity validated (name confirmed), domain known,
+               qualified by scoring, evidence from the company's own domain.
+  LIKELY     - same as VERIFIED except the name could not be confirmed
+               automatically (identity REVIEW). Real small firms often fail the
+               name check, so these are shown separately and never auto-sent.
+  UNVERIFIED - anything else. REJECTED identities are never promoted.
 
-Contact-ready (on top of verified):
-  sourced_email - a publicly listed email whose source page is on the company's domain
+Contact-ready: VERIFIED or LIKELY, plus a publicly listed email whose source
+page is on the company's own domain.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from urllib.parse import urlparse
 
 QUALIFYING_CLASSES = ("HIGH PRIORITY", "POTENTIAL")
 REQUIRED_CHECKS = ("identity", "domain", "qualified", "own_site")
+TIER_ORDER = {"VERIFIED": 0, "LIKELY": 1, "UNVERIFIED": 2}
 CHECK_LABELS = {
     "identity": "Identity validated",
     "domain": "Official domain known",
@@ -124,7 +127,15 @@ def evaluate_leads(conn: Any, *, min_score: int = 60) -> list[dict[str, Any]]:
                 ),
             },
         }
-        verified = all(checks[k]["passed"] for k in REQUIRED_CHECKS)
+        others_pass = all(checks[k]["passed"] for k in REQUIRED_CHECKS if k != "identity")
+        if checks["identity"]["passed"] and others_pass:
+            tier = "VERIFIED"
+        elif c["identity_status"] == "REVIEW" and others_pass:
+            tier = "LIKELY"
+        else:
+            tier = "UNVERIFIED"
+        verified = tier == "VERIFIED"
+        contact_ready = tier in ("VERIFIED", "LIKELY") and checks["sourced_email"]["passed"]
         leads.append(
             {
                 "id": c["id"],
@@ -140,8 +151,9 @@ def evaluate_leads(conn: Any, *, min_score: int = 60) -> list[dict[str, Any]]:
                 "classification": classification,
                 "total_score": total,
                 "explanation": c["explanation"],
+                "tier": tier,
                 "verified": verified,
-                "contact_ready": verified and checks["sourced_email"]["passed"],
+                "contact_ready": contact_ready,
                 "checks": [
                     {"key": k, "label": CHECK_LABELS[k], **checks[k]}
                     for k in ("identity", "domain", "qualified", "own_site", "sourced_email")
@@ -181,13 +193,14 @@ def summarize_leads(leads: list[dict[str, Any]]) -> dict[str, Any]:
     """Counts and the most common reasons companies fail verification."""
     failure_reasons: Counter[str] = Counter()
     for lead in leads:
-        if not lead["verified"]:
+        if lead["tier"] == "UNVERIFIED":
             failure_reasons.update(lead["failed_checks"])
     return {
         "companies_total": len(leads),
-        "verified": sum(1 for lead in leads if lead["verified"]),
+        "verified": sum(1 for lead in leads if lead["tier"] == "VERIFIED"),
+        "likely": sum(1 for lead in leads if lead["tier"] == "LIKELY"),
         "contact_ready": sum(1 for lead in leads if lead["contact_ready"]),
-        "unverified": sum(1 for lead in leads if not lead["verified"]),
+        "unverified": sum(1 for lead in leads if lead["tier"] == "UNVERIFIED"),
         "failure_reasons": [
             {"check": k, "label": CHECK_LABELS[k], "count": n} for k, n in failure_reasons.most_common()
         ],

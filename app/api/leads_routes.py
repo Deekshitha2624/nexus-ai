@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
 from app.campaigns.schema import ensure_v2_schema
 from app.database import get_connection
+from app.leads.funnel import build_funnel
+from app.outreach.auto_send import auto_send_enabled, run_auto_outreach, sender_postal_address
 from app.leads.verification import evaluate_leads, summarize_leads
 
 leads_router = APIRouter(prefix="/api")
@@ -15,13 +18,15 @@ def _filter_leads(
     leads: list[dict[str, Any]],
     *,
     verified_only: bool,
+    include_likely: bool,
     contact_ready: bool,
     country: str | None,
     query: str | None,
 ) -> list[dict[str, Any]]:
     out = leads
     if verified_only:
-        out = [lead for lead in out if lead["verified"]]
+        allowed = {"VERIFIED", "LIKELY"} if include_likely else {"VERIFIED"}
+        out = [lead for lead in out if lead["tier"] in allowed]
     if contact_ready:
         out = [lead for lead in out if lead["contact_ready"]]
     if country:
@@ -82,6 +87,7 @@ def api_leads_summary(min_score: int = Query(60, ge=0, le=100)) -> dict[str, Any
 def api_list_leads(
     min_score: int = Query(60, ge=0, le=100),
     verified_only: bool = Query(True),
+    include_likely: bool = Query(True),
     contact_ready: bool = Query(False),
     country: str | None = Query(None, max_length=8),
     q: str | None = Query(None, max_length=120),
@@ -92,13 +98,28 @@ def api_list_leads(
         ensure_v2_schema(conn)
         leads = evaluate_leads(conn, min_score=min_score)
     matched = _filter_leads(
-        leads, verified_only=verified_only, contact_ready=contact_ready, country=country, query=q
+        leads,
+        verified_only=verified_only,
+        include_likely=include_likely,
+        contact_ready=contact_ready,
+        country=country,
+        query=q,
     )
     page = matched[offset : offset + limit]
     for lead in page:
         lead.pop("evidence", None)
         lead.pop("explanation", None)
     return {"total": len(matched), "limit": limit, "offset": offset, "items": page}
+
+
+@leads_router.get("/leads/funnel")
+def api_funnel(
+    campaign_id: int | None = Query(None),
+    min_score: int = Query(60, ge=0, le=100),
+) -> dict[str, Any]:
+    with get_connection() as conn:
+        ensure_v2_schema(conn)
+        return build_funnel(conn, campaign_id=campaign_id, min_score=min_score)
 
 
 @leads_router.get("/leads/{company_id}")
@@ -139,3 +160,22 @@ def api_list_drafts(
     with get_connection() as conn:
         ensure_v2_schema(conn)
         return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+
+@leads_router.get("/outreach/auto-status")
+def api_auto_status() -> dict[str, Any]:
+    return {
+        "enabled": auto_send_enabled(),
+        "postal_address_set": bool(sender_postal_address()),
+        "daily_send_limit": int(os.getenv("GMAIL_DAILY_SEND_LIMIT", "50")),
+    }
+
+
+@leads_router.post("/outreach/auto-run")
+def api_auto_run(min_score: int = Query(60, ge=0, le=100)) -> dict[str, Any]:
+    with get_connection() as conn:
+        ensure_v2_schema(conn)
+        try:
+            return run_auto_outreach(conn, min_score=min_score)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
