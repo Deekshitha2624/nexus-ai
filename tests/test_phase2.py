@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+import pytest
 
 from app.database import get_connection
 from app.discovery.deduplicator import (
@@ -11,6 +14,12 @@ from app.discovery.deduplicator import (
 )
 from app.discovery.query_builder import build_discovery_queries
 from app.discovery.runner import run_phase2_discovery
+
+
+LIVE_SKIP = pytest.mark.skipif(
+    os.getenv("NEXUS_LIVE") != "1",
+    reason="live test: set NEXUS_LIVE=1 with Ollama running and internet access",
+)
 
 
 def test_query_builder_generates_targeted_india_queries() -> None:
@@ -33,6 +42,7 @@ def test_domain_and_company_deduplication_helpers() -> None:
     assert infer_company_name_from_result("Freshworks | Modern SaaS Software", "freshworks.com") == "Freshworks"
 
 
+@LIVE_SKIP
 def test_phase2_live_discovery_india_10_companies(tmp_path: Path) -> None:
     db_file = tmp_path / "phase2_india.db"
     result = run_phase2_discovery(countries=["IN"], max_companies=10, db_path=db_file)

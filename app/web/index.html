@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NEXUS AI · Verified Leads</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%236366f1'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="logo">N</span>
+        <div>
+          <div class="brand-name">NEXUS AI</div>
+          <div class="brand-sub">Verified lead intelligence</div>
+        </div>
+      </div>
+      <nav class="nav">
+        <a href="#/overview" data-nav="overview"><span class="ico">◎</span>Overview</a>
+        <a href="#/leads" data-nav="leads"><span class="ico">✦</span>Verified leads</a>
+        <a href="#/campaigns" data-nav="campaigns"><span class="ico">⟳</span>Campaigns</a>
+        <a href="#/outreach" data-nav="outreach"><span class="ico">✉</span>Outreach</a>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="status-line" id="api-status"><span class="dot"></span><span>Checking API…</span></div>
+        <div class="muted small">Zero-budget · runs on your laptop</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <h1 id="page-title">Overview</h1>
+        <div class="top-actions" id="top-actions"></div>
+      </header>
+      <section id="view" class="view" aria-live="polite">
+        <div class="skeleton"></div>
+      </section>
+    </main>
+  </div>
+
+  <aside id="drawer" class="drawer" aria-hidden="true">
+    <div class="drawer-head">
+      <div class="drawer-title" id="drawer-title"></div>
+      <button class="icon-btn" id="drawer-close" aria-label="Close">✕</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+  <div id="scrim" class="scrim"></div>
+  <div id="toasts" class="toasts" role="status"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

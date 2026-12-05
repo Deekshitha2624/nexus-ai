@@ -1,14 +1,22 @@
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 
 import pytest
+
 from fastapi.testclient import TestClient
 
 from app.agents.ollama_client import OllamaClient
 from app.database import EXPECTED_TABLES, get_connection, get_db_health, init_db
 from app.main import app
+
+
+LIVE_SKIP = pytest.mark.skipif(
+    os.getenv("NEXUS_LIVE") != "1",
+    reason="live test: set NEXUS_LIVE=1 with Ollama running and internet access",
+)
 
 
 def test_sqlite_schema_creates_all_16_tables(tmp_path: Path) -> None:
@@ -49,6 +57,7 @@ def test_sqlite_enforces_unique_domain_and_foreign_keys(tmp_path: Path) -> None:
             )
 
 
+@LIVE_SKIP
 def test_ollama_health_and_llama3_live_response() -> None:
     client = OllamaClient()
     health = client.check_health()
@@ -62,6 +71,7 @@ def test_ollama_health_and_llama3_live_response() -> None:
     assert res["parsed"].get("status") == "ok"
 
 
+@LIVE_SKIP
 def test_fastapi_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "phase1_api.db"))
     with TestClient(app) as client:

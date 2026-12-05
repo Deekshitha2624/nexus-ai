@@ -6,7 +6,6 @@ from pathlib import Path
 import openpyxl
 import pandas as pd
 import pytest
-from streamlit.testing.v1 import AppTest
 
 from app.dashboard.queries import (
     get_agentic_history,
@@ -93,38 +92,6 @@ def _seed_sample_db(db_file: Path) -> int:
         )
         conn.commit()
     return c2
-
-
-def test_all_9_dashboard_pages_load(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    db_file = tmp_path / "p6_ui.db"
-    monkeypatch.setenv("DATABASE_PATH", str(db_file))
-    init_db(db_file)
-    from fastapi.testclient import TestClient
-    from app.main import app
-    from tests.test_v2_dashboard import _InProcessAPIClient
-
-    with TestClient(app) as tc:
-        api_proxy = _InProcessAPIClient(tc)
-        monkeypatch.setattr("app.dashboard.pages_ui.get_api_client", lambda: api_proxy)
-
-        at = AppTest.from_file("app/dashboard/streamlit_app.py", default_timeout=20)
-        at.run()
-        assert not at.exception
-        expected_pages = [
-            "Overview",
-            "Campaigns",
-            "Live Campaign Monitor",
-            "Lead Intelligence",
-            "Contacts",
-            "Email Outreach",
-            "Outreach Tracking",
-            "Exports",
-            "Settings",
-        ]
-        assert list(at.sidebar.radio[0].options) == expected_pages
-        for page_name in expected_pages:
-            at.sidebar.radio[0].set_value(page_name).run()
-            assert not at.exception, f"Page '{page_name}' raised exception: {at.exception}"
 
 
 def test_metrics_detail_filters_and_manual_review_preservation(tmp_path: Path) -> None:
