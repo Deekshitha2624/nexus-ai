@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+.env.*
+!.env.example
+secrets/
+data/*.db
+exports/*.csv
+exports/*.xlsx
+logs/
+
+*.db-wal
+*.db-shm
