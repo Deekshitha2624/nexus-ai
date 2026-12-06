@@ -20,7 +20,9 @@ from typing import Any
 
 from app.database import utc_now
 from app.leads.verification import evaluate_leads, host_belongs_to, normalize_host
+from app.outreach.email_validation import is_sendable, validate_email
 from app.outreach.gmail_service import send_approved_drafts
+from app.outreach.warmup import effective_daily_cap
 
 OPT_OUT_MARKERS = ("unsubscribe", "opt out")
 
@@ -71,6 +73,8 @@ def eligible_drafts_for_auto_approval(conn: Any, *, min_score: int = 60, limit: 
         )
         if not listed or not _has_opt_out(d["body"] or ""):
             continue
+        if not is_sendable(validate_email(conn, email)):
+            continue
         picked.append(dict(d))
         if len(picked) >= limit:
             break
@@ -85,7 +89,10 @@ def run_auto_outreach(conn: Any, *, min_score: int = 60, approve_cap: int = 10, 
     if not address:
         return {"enabled": True, "approved": 0, "sent": 0, "reason": "Set SENDER_POSTAL_ADDRESS in .env before auto-send."}
 
-    candidates = eligible_drafts_for_auto_approval(conn, min_score=min_score, limit=approve_cap)
+    warm = effective_daily_cap(conn)
+    if warm["remaining"] <= 0:
+        return {"enabled": True, "approved": 0, "sent": 0, "reason": f"Warm-up cap reached for today ({warm['cap']})."}
+    candidates = eligible_drafts_for_auto_approval(conn, min_score=min_score, limit=min(approve_cap, warm["remaining"]))
     now = utc_now()
     for d in candidates:
         body = _append_postal_footer(d["body"], address)

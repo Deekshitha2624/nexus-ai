@@ -101,12 +101,65 @@ Copy `.env.example` to `.env` to change limits, Ollama settings or Gmail setting
 | `GET /api/leads/{id}` | Full lead: checks, contacts, evidence pages, AI assessment. |
 | `GET /api/leads/summary` | Lead counts, failure reasons, pipeline and Gmail status. |
 | `GET /api/leads/funnel` | Stage-by-stage counts and the biggest drop-off. |
+| `POST /api/pipeline/import` | Add companies from your own list (validated, deduplicated). |
+| `POST /api/pipeline/cycle`, `GET /api/pipeline/status` | Start a discovery cycle and check its progress. |
+| `GET /api/pipeline/daily` | Objectives vs. actuals for today, with shortfall reasons. |
+| `POST /api/pipeline/requeue-failed` | Put failed candidates back in the queue. |
 | `GET /api/outreach/auto-status`, `POST /api/outreach/auto-run` | Auto-send state and a manual cycle. |
 | `GET /api/drafts?status=` | Drafts by status, e.g. `PENDING_APPROVAL`. |
 | `POST /api/campaigns`, `…/run`, `…/pause`, `…/resume`, `…/cancel` | Campaign control. |
 | `POST /api/campaigns/{id}/generate-emails` | Create drafts for qualified companies. |
 | `POST /api/email-drafts/{id}/approve` / `reject` | Human approval gate. |
 | `POST /api/campaigns/{id}/send-approved` | Send approved drafts through Gmail. |
+
+## Daily pipeline
+
+```
+Sources ─► discovery_queue (dedup, persists across days) ─► research ─► Ollama qualification
+                                                                  │
+                 approval queue ◄── drafts ◄── contact + MX check ◄┘
+                      │
+          controlled sending (warm-up cap, daily limit, suppression)
+                      │
+                 reply tracking
+```
+
+**Sources**
+
+| Source | How | Notes |
+|---|---|---|
+| Web search | DuckDuckGo queries built from countries and industries | Free; rate-limited; directories filtered out |
+| CSV / manual import | `POST /api/pipeline/import` or your own CSV | Use lists you're entitled to use: your CRM, conference lists, Maps exports you downloaded yourself |
+| Google Places | Official API, needs `GOOGLE_PLACES_API_KEY` | Keeps only businesses with a website. Check Google's pricing and terms first |
+
+Instagram and LinkedIn are not scraped. Automated scraping breaks their terms. To use
+companies from those platforms, export or enter them yourself and import them.
+
+**Queue rules.** A domain is queued once, ever. A company already in the database is
+never queued again. Re-sightings only increase `times_seen`.
+
+**Daily objectives.** `PIPELINE_DAILY_CANDIDATES` (default 300) is the target for new
+unique candidates. Verified, likely and contact-ready counts are measured, not
+forced. If the target is missed, the report says why, using the rejection reasons from
+today's ledger.
+
+**Email checks.** Every draft's recipient is checked for syntax and for a mail server
+(MX record). Only `MX_OK` addresses can be drafted for auto-send. MX_OK means the domain
+accepts mail, not that the mailbox exists.
+
+**Warm-up.** The daily send cap ramps up: 20 on day 0, then +10 a day, never above
+`GMAIL_DAILY_SEND_LIMIT`. This applies to manual and automatic sends.
+
+**Running a cycle**
+
+```bash
+curl -X POST localhost:8000/api/pipeline/cycle -H 'content-type: application/json' -d '{"process_limit": 25}'
+curl localhost:8000/api/pipeline/daily
+```
+
+Or click **Run discovery cycle** on the Overview page. A cycle runs in the background,
+one at a time. Each candidate needs a crawl and an Ollama call, so on a laptop CPU, 300
+candidates can take many hours. `process_limit` sets how many are researched per cycle.
 
 ## Zero-budget and compliance notes
 
@@ -121,7 +174,7 @@ Copy `.env.example` to `.env` to change limits, Ollama settings or Gmail setting
 ## Tests
 
 ```bash
-pytest                 # 47 offline tests (live tests skip by default)
+pytest                 # 68 offline tests (live tests skip by default)
 NEXUS_LIVE=1 pytest    # also runs live Ollama and discovery tests
 ```
 

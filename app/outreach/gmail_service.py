@@ -140,7 +140,9 @@ def send_approved_drafts(
     campaign_id: int | None = None,
     service: Any = None,
 ) -> dict[str, Any]:
-    daily_limit = int(os.getenv("GMAIL_DAILY_SEND_LIMIT", "50"))
+    from app.outreach.warmup import effective_daily_cap
+
+    daily_limit = effective_daily_cap(conn)["cap"]
     today_prefix = utc_now()[:10]
     sent_today = conn.execute(
         "SELECT COUNT(*) FROM outreach_messages WHERE status = 'SENT' AND sent_at LIKE ?",

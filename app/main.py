@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.leads_routes import leads_router
+from app.api.pipeline_routes import pipeline_router
 from app.api.routes import router
 from app.api.v2_routes import v2_router
 from app.campaigns.schema import ensure_v2_schema
@@ -50,6 +51,7 @@ app = FastAPI(
 app.include_router(router)
 app.include_router(v2_router)
 app.include_router(leads_router)
+app.include_router(pipeline_router)
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
 

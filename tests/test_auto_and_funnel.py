@@ -11,6 +11,13 @@ from app.leads.verification import evaluate_leads
 from app.outreach import auto_send
 from tests.test_leads_dashboard import _seed
 
+@pytest.fixture(autouse=True)
+def _no_live_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.outreach import email_validation
+
+    monkeypatch.setattr(email_validation, "mx_lookup", lambda domain: "MX_OK")
+
+
 OPT_OUT_BODY = "Hi Asha, we help teams ship faster.\n\nIf this isn't relevant, please reply 'unsubscribe'."
 
 

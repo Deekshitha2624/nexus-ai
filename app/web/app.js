@@ -112,7 +112,12 @@
 
   // ---------- overview ----------
   async function renderOverview() {
-    const [s, funnel] = await Promise.all([api("/api/leads/summary"), api("/api/leads/funnel?min_score=60")]);
+    const [s, funnel, daily, cycle] = await Promise.all([
+      api("/api/leads/summary"),
+      api("/api/leads/funnel?min_score=60"),
+      api("/api/pipeline/daily"),
+      api("/api/pipeline/status"),
+    ]);
     const L = s.leads;
     const verifiedPct = L.companies_total ? Math.round((L.verified / L.companies_total) * 100) : 0;
     const reasons = L.failure_reasons.length
@@ -145,6 +150,24 @@
         </div>
       </div>
       <div class="card" style="margin-top:16px">
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
+          <h2 style="margin:0">Today's pipeline · ${esc(daily.day)}</h2>
+          <button class="btn primary sm" id="run-cycle" ${cycle.running ? "disabled" : ""}>${cycle.running ? "Cycle running…" : "▶ Run discovery cycle"}</button>
+        </div>
+        <div style="margin-top:12px;display:grid;gap:10px">
+          ${daily.objectives.map((o) => `
+            <div class="item">
+              <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                <b>${esc(o.label)}</b>
+                <span><span class="pill ${o.status === "ON_TRACK" || o.status === "DONE" ? "ok" : o.status === "SHORT" || o.status === "PENDING" ? "warn" : ""}">${esc(o.status.replace(/_/g, " "))}</span>
+                  <b style="margin-left:8px">${num(o.actual)}${o.target !== null ? " / " + num(o.target) : ""}</b></span>
+              </div>
+              <div class="excerpt">${esc(o.note)}</div>
+            </div>`).join("")}
+        </div>
+        <div class="muted small" style="margin-top:10px">Queue: ${num(daily.queue.queued)} waiting · ${num(daily.queue.researched)} researched · ${num(daily.queue.failed)} failed</div>
+      </div>
+      <div class="card" style="margin-top:16px">
         <h2>Pipeline funnel</h2>
         ${renderFunnel(funnel)}
       </div>
@@ -155,6 +178,8 @@
         </div>
         <div class="muted small" style="margin-top:14px">Gmail: ${s.gmail.connected ? `<span class="pill ok">connected · ${esc(s.gmail.email_address || "")}</span>` : '<span class="pill warn">not connected</span>'}</div>
       </div>`);
+    const runBtn = $("#run-cycle");
+    if (runBtn) runBtn.addEventListener("click", () => startCycle(runBtn));
   }
 
   function renderFunnel(f) {
@@ -169,6 +194,17 @@
       ? `<div class="notice">Biggest loss: <b>${esc(f.biggest_drop.between.replace(/_/g, " "))}</b> (${num(f.biggest_drop.lost)} companies). Start tuning there.</div>`
       : '<div class="muted small">Run a campaign to see where companies drop out.</div>';
     return `${rows}${drop}`;
+  }
+
+  async function startCycle(btn) {
+    btn.disabled = true;
+    try {
+      const r = await api("/api/pipeline/cycle", { method: "POST", body: {} });
+      toast(r.started ? "Discovery cycle started in the background" : r.reason, r.started ? "ok" : "err");
+    } catch (err) {
+      toast(err.message, "err");
+    }
+    setTimeout(() => { if (state.route && state.route.name === "overview") route(); }, 1500);
   }
 
   // ---------- leads ----------
